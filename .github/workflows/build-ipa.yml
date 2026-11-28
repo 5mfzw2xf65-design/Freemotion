@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "ContentView.swift"
+      - "ComfyUIClient.swift"
       - "FreeMotionApp.swift"
       - "project.yml"
       - ".github/workflows/build-ipa.yml"
