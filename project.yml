@@ -10,6 +10,7 @@ targets:
     sources:
       - path: ContentView.swift
       - path: FreeMotionApp.swift
+      - path: ComfyUIClient.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.freemotion.app
