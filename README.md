@@ -1,64 +1,66 @@
 # FreeMotion iOS
 
-FreeMotion is an iOS front end for image-to-video generation through a user-managed ComfyUI server.
+FreeMotion is a native iPhone front end for image-to-video generation through a user-managed ComfyUI server. It is designed around the Wan 2.2 TI2V 5B workflow and does not use paid generation APIs.
 
 ## Platform
-
-- Minimum iOS: **16.0**
-- Target: iPhone 11 and newer
+- iOS 16.0+, iPhone 11 and newer
 - Bundle ID: `com.freemotion.app`
 - Build: GitHub Actions + XcodeGen
-- Generation happens on the configured ComfyUI server, not on the iPhone.
+- Video generation runs on the configured ComfyUI server, not on the iPhone.
 
 ## Current app features
+- Select a source image from Photos (JPG, PNG, HEIC).
+- Normalize image orientation and upload a high-quality JPEG.
+- Write a motion prompt and choose quick prompt suggestions.
+- Choose Quick, Balanced or High output profiles.
+- Configure resolution, frame count, FPS, sampling steps, CFG, seed and negative prompt.
+- Configure a ComfyUI HTTPS/HTTP base URL and optional Bearer token.
+- Test the server through `/system_stats`.
+- Submit the Wan 2.2 TI2V 5B API workflow.
+- Receive live sampler progress over the ComfyUI WebSocket API when supported by the server.
+- Poll job history as a fallback, interrupt an active server job, download and validate MP4 output.
+- Preview the result and share/save it through the iOS share sheet.
+- Remember server URL and generation profile settings on device. The Bearer token is kept in memory only.
 
-- Select a starting image from Photos (JPG, PNG, HEIC supported by PhotosPicker).
-- Enter an image-to-video motion prompt.
-- Configure a ComfyUI base URL and optional Bearer token.
-- Test the ComfyUI `/system_stats` endpoint.
-- Upload the image through `/upload/image`.
-- Submit a Wan 2.2 TI2V 5B API workflow to `/prompt`.
-- Poll `/history/{prompt_id}`, download the MP4 from `/view`, preview it and share/save it.
-- Remember the server URL on the device. The optional token is not persisted.
-
-## Current generation profile
-
-The built-in API workflow targets the ComfyUI Wan 2.2 TI2V 5B model:
-
+## Built-in model profile
+The app targets these ComfyUI model files:
 - `wan2.2_ti2v_5B_fp16.safetensors`
 - `umt5_xxl_fp8_e4m3fn_scaled.safetensors`
 - `wan2.2_vae.safetensors`
 
-Default output profile: 512×288, 17 frames, 6 FPS. These are conservative starter settings and can be adjusted in a later settings panel.
+Default Balanced profile: 544×304, 17 frames, 6 FPS, 20 sampling steps, CFG 5.0.
+Quick profile: 512×288, 17 frames, 6 FPS, 12 steps.
+High profile: 640×352, 25 frames, 8 FPS, 24 steps.
 
-See [ComfyUI setup and deployment](docs/COMFYUI_SETUP.md).
+The High profile may exceed the VRAM or time budget of free-tier GPUs such as a T4. Start with Quick or Balanced on limited hardware. More steps/resolution do not guarantee better temporal consistency; results depend on model files, ComfyUI version, VRAM and prompt.
 
-## Important model distinction
+## ComfyUI setup
+Install a recent ComfyUI version with native Wan 2.2 nodes and place the files in:
+```
+ComfyUI/models/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors
+ComfyUI/models/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors
+ComfyUI/models/vae/wan2.2_vae.safetensors
+```
+Start ComfyUI on a reachable interface, for example:
+```bash
+python main.py --listen 0.0.0.0 --port 8188 --lowvram
+```
+Do not expose an unauthenticated ComfyUI port to the public internet. Prefer a private VPN/tunnel or HTTPS reverse proxy with authentication. The app supports a Bearer token header if the proxy accepts it.
 
-The built-in profile is Wan 2.2 **TI2V 5B**, which supports both text-to-video and image-to-video. It is not the separate Wan 2.2 I2V A14B High/Low Noise model pair. A14B support requires the matching model files, the official 14B I2V workflow, and a compatible high-memory GPU server. Do not select A14B in the app unless that backend workflow has been installed and tested.
+In the app, paste the HTTPS base URL (without `/system_stats` or another endpoint), test the connection, choose a photo and generate.
 
-NSFW/uncensored LoRAs are not bundled or automatically downloaded. LoRA compatibility must be verified against the exact base model, noise stage, license and ComfyUI node workflow before enabling a model preset.
-
-## API and security
-
-- Use HTTPS for remote servers.
-- Do not expose an unauthenticated ComfyUI port directly to the public internet.
-- Use a private tunnel, authenticated reverse proxy, or VPN. If the proxy uses Bearer authentication, enter its token in the app.
-- A Colab runtime and its public proxy are temporary; the app cannot keep a free Colab session alive after the provider disconnects it.
-- Uploaded photos are sent to the ComfyUI server you configure. Only use images you have permission to process.
+## Important limitations
+- The built-in profile is Wan 2.2 TI2V 5B, not the separate Wan 2.2 I2V A14B High/Low Noise model pair.
+- A14B requires separate checkpoints, the official two-stage workflow and sufficient high-memory GPU hardware. It is not silently selectable in this app.
+- WebSocket progress depends on the configured proxy forwarding WebSocket connections. If not, history polling still reports job state, but cannot show exact sampler percentage.
+- The app must remain active while polling. Automatic background job recovery and persistent hosted GPU sessions are not provided.
+- Free Colab runtimes and Quick Tunnel URLs are temporary; the app cannot keep them alive after the provider ends the session.
+- Only use images you have permission to process. Follow applicable laws and model licenses.
 
 ## Build unsigned IPA
+1. Open the repository Actions tab.
+2. Run **Build unsigned iOS IPA** on `main`, or push a change to the app source.
+3. Download the `FreeMotion-unsigned-ipa` artifact.
+4. Sign the IPA with AltStore, Sideloadly or another signing workflow before installing it.
 
-1. Open the repository's **Actions** tab.
-2. Select **Build unsigned iOS IPA**.
-3. Run the workflow on `main`.
-4. Download `FreeMotion-unsigned-ipa` from the workflow artifacts.
-5. Sign the IPA with AltStore, Sideloadly, or another signing workflow before installing it on an iPhone.
-
-The GitHub Actions workflow creates an unsigned IPA; it does not create an Apple signing certificate or provisioning profile.
-
-## Current limitations / next steps
-
-- The app currently ships one verified workflow profile (Wan 2.2 TI2V 5B).
-- A14B I2V High/Low Noise, LoRA selection, job resume/history, cloud storage, and persistent hosted GPU deployment are not yet implemented.
-- The app polls while the app remains active. If iOS suspends the app or the server session ends, the generation may continue on the server, but automatic background recovery is not yet implemented.
+GitHub Actions creates an unsigned IPA. It does not create an Apple signing certificate or provisioning profile.
