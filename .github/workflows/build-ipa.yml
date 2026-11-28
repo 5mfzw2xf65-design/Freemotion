@@ -38,9 +38,10 @@ jobs:
 
       - name: Render FreeMotion logo assets
         run: |
-          python3 -m pip install --quiet cairosvg pillow
-          cairosvg branding/freemotion-logo.svg -o Assets.xcassets/AppIcon.appiconset/AppIcon.png -W 1024 -H 1024
-          cairosvg branding/freemotion-logo.svg -o Assets.xcassets/FreeMotionLogo.imageset/FreeMotionLogo.png -W 512 -H 512
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet cairosvg pillow
+          .venv/bin/cairosvg branding/freemotion-logo.svg -o Assets.xcassets/AppIcon.appiconset/AppIcon.png -W 1024 -H 1024
+          .venv/bin/cairosvg branding/freemotion-logo.svg -o Assets.xcassets/FreeMotionLogo.imageset/FreeMotionLogo.png -W 512 -H 512
 
       - name: Generate Xcode project
         run: xcodegen generate
