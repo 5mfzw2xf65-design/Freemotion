@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard" version="3.0" toolsVersion="23094" targetRuntime="iOS.CocoaTouch" useAutolayout="YES" launchScreen="YES" colorMatched="YES" initialViewController="launch-vc">
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard" version="3.0" toolsVersion="23094" targetRuntime="iOS.CocoaTouch" useAutolayout="YES" launchScreen="YES" colorMatched="YES" initialViewController="launch-vc" xmlns="http://schemas.apple.com/ib">
     <device id="retina6_1" orientation="portrait" appearance="dark"/>
     <dependencies>
         <deployment identifier="iOS"/>
         <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="23084"/>
         <capability name="Safe area layout guides" minToolsVersion="9.0"/>
-        <capability name="System colors in document resources" minToolsVersion="11.0"/>
     </dependencies>
     <scenes>
         <scene sceneID="launch-scene">
@@ -16,15 +15,17 @@
                         <color key="backgroundColor" red="0.008" green="0.020" blue="0.031" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <subviews>
                             <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="FreeMotionLogo" translatesAutoresizingMaskIntoConstraints="NO" id="launch-logo">
-                                <rect key="frame" x="107" y="320" width="200" height="200"/>
-                                <constraints><constraint firstAttribute="width" constant="200" id="logo-w"/><constraint firstAttribute="height" constant="200" id="logo-h"/></constraints>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="200" id="logo-w"/>
+                                    <constraint firstAttribute="height" constant="200" id="logo-h"/>
+                                </constraints>
                             </imageView>
-                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="FreeMotion" textAlignment="center" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="launch-title">
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="FreeMotion" textAlignment="center" translatesAutoresizingMaskIntoConstraints="NO" id="launch-title">
                                 <fontDescription key="fontDescription" type="boldSystem" pointSize="32"/>
                                 <color key="textColor" white="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                             </label>
-                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="AI VIDEO GENERATION" textAlignment="center" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="launch-subtitle">
-                                <fontDescription key="fontDescription" type="system" pointSize="11" weight="semibold"/>
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="AI VIDEO GENERATION" textAlignment="center" translatesAutoresizingMaskIntoConstraints="NO" id="launch-subtitle">
+                                <fontDescription key="fontDescription" type="system" pointSize="11"/>
                                 <color key="textColor" red="0.0" green="0.86" blue="0.84" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                             </label>
                         </subviews>
@@ -42,5 +43,7 @@
             </objects>
         </scene>
     </scenes>
-    <resources><image name="FreeMotionLogo" width="512" height="512"/></resources>
+    <resources>
+        <image name="FreeMotionLogo" width="512" height="512"/>
+    </resources>
 </document>
