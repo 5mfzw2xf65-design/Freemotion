@@ -146,15 +146,26 @@ struct ComfyUIClient {
         guard let dictionary = value as? [String: Any] else { return nil }
         for (_, nodeValue) in dictionary {
             guard let node = nodeValue as? [String: Any] else { continue }
-            for key in ["videos", "gifs"] {
-                if let files = node[key] as? [[String: Any]],
-                   let first = files.first,
-                   let filename = first["filename"] as? String {
-                    return [
-                        "filename": filename,
-                        "subfolder": first["subfolder"] as? String ?? "",
-                        "type": first["type"] as? String ?? "output"
-                    ]
+
+            // ComfyUI sürümleri video dosyalarını "videos", "gifs"
+            // veya metadata.kind == "video" olan "images" alanında döndürebilir.
+            for key in ["videos", "gifs", "images"] {
+                guard let files = node[key] as? [[String: Any]] else { continue }
+                for file in files {
+                    guard let filename = file["filename"] as? String else { continue }
+                    let lower = filename.lowercased()
+                    let isVideo = key == "videos" || key == "gifs"
+                        || (file["metadata"] as? [String: Any])?["kind"] as? String == "video"
+                        || lower.hasSuffix(".mp4")
+                        || lower.hasSuffix(".webm")
+                        || lower.hasSuffix(".mov")
+                    if isVideo {
+                        return [
+                            "filename": filename,
+                            "subfolder": file["subfolder"] as? String ?? "",
+                            "type": file["type"] as? String ?? "output"
+                        ]
+                    }
                 }
             }
         }
@@ -200,7 +211,7 @@ struct ComfyUIClient {
             "5": ["class_type": "CLIPTextEncode", "inputs": ["text": negative, "clip": ["3", 0]]],
             "6": ["class_type": "VAELoader", "inputs": ["vae_name": "wan2.2_vae.safetensors"]],
             "7": ["class_type": "LoadImage", "inputs": ["image": imageName]],
-            "8": ["class_type": "Wan22ImageToVideoLatent", "inputs": ["vae": ["6", 0], "width": 512, "height": 288, "length": 17, "batch_size": 1, "start_image": ["7", 0]]],
+            "8": ["class_type": "Wan22ImageToVideoLatent", "inputs": ["vae": ["6", 0], "width": 544, "height": 304, "length": 17, "batch_size": 1, "start_image": ["7", 0]]],
             "9": ["class_type": "KSampler", "inputs": ["model": ["2", 0], "seed": Int.random(in: 0...Int.max), "steps": 20, "cfg": 5.0, "sampler_name": "euler", "scheduler": "simple", "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["8", 0], "denoise": 1.0]],
             "10": ["class_type": "VAEDecode", "inputs": ["samples": ["9", 0], "vae": ["6", 0]]],
             "11": ["class_type": "CreateVideo", "inputs": ["images": ["10", 0], "fps": 6.0, "codec": "h264"]],
