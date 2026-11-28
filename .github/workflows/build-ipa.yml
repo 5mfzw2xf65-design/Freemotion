@@ -8,6 +8,7 @@ on:
       - "ContentView.swift"
       - "ComfyUIClient.swift"
       - "FreeMotionApp.swift"
+      - "LaunchScreen.storyboard"
       - "branding/**"
       - "Assets.xcassets/**"
       - "project.yml"
