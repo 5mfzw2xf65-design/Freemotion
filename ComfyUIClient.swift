@@ -133,7 +133,8 @@ struct ComfyUIClient {
     private func makeWebSocket(clientID: String) -> URLSessionWebSocketTask? {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
         components?.scheme = baseURL.scheme == "https" ? "wss" : "ws"
-        components?.path = (components?.path ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/ws"
+        let basePath = components?.path ?? ""
+        components?.path = basePath.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/ws"
         components?.queryItems = [URLQueryItem(name: "clientId", value: clientID)]
         guard let url = components?.url else { return nil }
         var request = URLRequest(url: url)
