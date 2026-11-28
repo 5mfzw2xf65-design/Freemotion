@@ -232,7 +232,7 @@ struct ComfyUIClient {
         let request = makeRequest(components.url!, timeout: 600)
         let (data, response) = try await URLSession.shared.data(for: request)
         try validate(response, data: data)
-        guard data.count > 1024, data.prefix(12).contains(where: { $0 == 0x66 }) else {
+        guard data.count > 1024, String(data: data[4..<8], encoding: .ascii) == "ftyp" else {
             throw FreeMotionError.invalidResponse
         }
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent("FreeMotion-\(UUID().uuidString).mp4")
