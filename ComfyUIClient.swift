@@ -2,12 +2,8 @@ import Foundation
 import UIKit
 
 enum FreeMotionError: LocalizedError {
-    case invalidServer
-    case invalidResponse
-    case http(Int, String)
-    case missingPromptID
-    case generationFailed(String)
-    case videoNotFound
+    case invalidServer, invalidResponse, http(Int, String), missingPromptID
+    case generationFailed(String), videoNotFound, cancelled
 
     var errorDescription: String? {
         switch self {
@@ -17,8 +13,25 @@ enum FreeMotionError: LocalizedError {
         case .missingPromptID: return "ComfyUI iş kimliği döndürmedi."
         case .generationFailed(let message): return "Üretim başarısız: \(message)"
         case .videoNotFound: return "İş tamamlandı ancak video çıktısı bulunamadı."
+        case .cancelled: return "Üretim iptal edildi."
         }
     }
+}
+
+struct MotionSettings {
+    var width: Int = 544
+    var height: Int = 304
+    var frames: Int = 17
+    var fps: Double = 6
+    var steps: Int = 20
+    var cfg: Double = 5
+    var seed: Int = -1
+    var negativePrompt: String = "low quality, blurry, distorted, deformed, flicker, unstable identity, extra limbs, malformed hands, text, watermark"
+}
+
+struct GenerationProgress {
+    let message: String
+    let fraction: Double?
 }
 
 struct ComfyUIClient {
@@ -26,59 +39,113 @@ struct ComfyUIClient {
     let bearerToken: String?
 
     init(server: String, bearerToken: String? = nil) throws {
-        let cleaned = server.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: cleaned),
-              let scheme = url.scheme?.lowercased(),
-              ["https", "http"].contains(scheme),
-              url.host != nil else { throw FreeMotionError.invalidServer }
+        let cleaned = server.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: cleaned), let scheme = url.scheme?.lowercased(),
+              ["https", "http"].contains(scheme), url.host != nil else { throw FreeMotionError.invalidServer }
         self.baseURL = url
         self.bearerToken = bearerToken?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true ? nil : bearerToken
     }
 
-    private func endpoint(_ path: String) -> URL {
-        baseURL.appendingPathComponent(path)
-    }
+    private func endpoint(_ path: String) -> URL { baseURL.appendingPathComponent(path) }
 
-    private func makeRequest(_ url: URL, method: String = "GET") -> URLRequest {
+    private func makeRequest(_ url: URL, method: String = "GET", timeout: TimeInterval = 60) -> URLRequest {
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.timeoutInterval = 60
-        if let bearerToken {
-            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
-        }
+        request.timeoutInterval = timeout
+        if let bearerToken { request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization") }
         return request
     }
 
     func checkConnection() async throws -> String {
         let (data, response) = try await URLSession.shared.data(for: makeRequest(endpoint("system_stats")))
         try validate(response, data: data)
-        return "ComfyUI bağlantısı başarılı."
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let devices = json?["devices"] as? [[String: Any]]
+        let deviceName = devices?.first?["name"] as? String
+        return deviceName.map { "Bağlantı başarılı · \($0)" } ?? "ComfyUI bağlantısı başarılı."
     }
 
-    func generate(image: UIImage, prompt: String, progress: @escaping (String) -> Void) async throws -> URL {
-        progress("Fotoğraf hazırlanıyor…")
-        guard let imageData = image.jpegData(compressionQuality: 0.92) else {
-            throw FreeMotionError.invalidResponse
-        }
+    func interrupt() async throws {
+        let (data, response) = try await URLSession.shared.data(for: makeRequest(endpoint("interrupt"), method: "POST"))
+        try validate(response, data: data)
+    }
 
+    func generate(image: UIImage, prompt: String, settings: MotionSettings,
+                  progress: @escaping (GenerationProgress) -> Void) async throws -> URL {
+        progress(.init(message: "Fotoğraf hazırlanıyor…", fraction: 0.02))
+        let normalized = normalize(image)
+        guard let imageData = normalized.jpegData(compressionQuality: 0.96) else { throw FreeMotionError.invalidResponse }
         let filename = "freemotion_\(UUID().uuidString).jpg"
         let uploadedName = try await uploadImage(imageData, filename: filename)
 
-        progress("Wan 2.2 iş akışı kuyruğa gönderiliyor…")
-        let promptID = try await enqueue(imageName: uploadedName, text: prompt)
+        let clientID = UUID().uuidString
+        let socket = makeWebSocket(clientID: clientID)
+        socket?.resume()
+        let socketTask = socket.map { task in
+            Task {
+                while !Task.isCancelled {
+                    do {
+                        let message = try await task.receive()
+                        let data: Data
+                        switch message {
+                        case .data(let value): data = value
+                        case .string(let value): data = Data(value.utf8)
+                        @unknown default: continue
+                        }
+                        guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              let type = event["type"] as? String,
+                              let payload = event["data"] as? [String: Any] else { continue }
+                        if type == "progress", let value = payload["value"] as? Double,
+                           let maximum = payload["max"] as? Double, maximum > 0 {
+                            let fraction = min(0.98, max(0.03, value / maximum))
+                            progress(.init(message: "Wan 2.2 kareleri işliyor…", fraction: fraction))
+                        } else if type == "executing" {
+                            progress(.init(message: "Wan 2.2 iş akışı çalışıyor…", fraction: nil))
+                        }
+                    } catch { break }
+                }
+            }
+        }
 
-        progress("Video üretiliyor…")
+        defer {
+            socketTask?.cancel()
+            socket?.cancel(with: .normalClosure, reason: nil)
+        }
+
+        progress(.init(message: "Wan 2.2 iş akışı kuyruğa gönderiliyor…", fraction: 0.03))
+        let promptID = try await enqueue(imageName: uploadedName, text: prompt, settings: settings, clientID: clientID)
+        progress(.init(message: "Video üretiliyor…", fraction: 0.05))
         let videoInfo = try await waitForVideo(promptID: promptID, progress: progress)
+        progress(.init(message: "Video indiriliyor…", fraction: 0.99))
+        let url = try await downloadVideo(videoInfo)
+        progress(.init(message: "Video hazır.", fraction: 1))
+        return url
+    }
 
-        progress("Video indiriliyor…")
-        return try await downloadVideo(videoInfo)
+    private func normalize(_ image: UIImage) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
+        }
+    }
+
+    private func makeWebSocket(clientID: String) -> URLSessionWebSocketTask? {
+        var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+        components?.scheme = baseURL.scheme == "https" ? "wss" : "ws"
+        components?.path = (components?.path ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/ws"
+        components?.queryItems = [URLQueryItem(name: "clientId", value: clientID)]
+        guard let url = components?.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 60
+        if let bearerToken { request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization") }
+        return URLSession.shared.webSocketTask(with: request)
     }
 
     private func uploadImage(_ data: Data, filename: String) async throws -> String {
         let boundary = "Boundary-\(UUID().uuidString)"
-        var request = makeRequest(endpoint("upload/image"), method: "POST")
+        var request = makeRequest(endpoint("upload/image"), method: "POST", timeout: 180)
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-
         var body = Data()
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"image\"; filename=\"\(filename)\"\r\n".data(using: .utf8)!)
@@ -86,69 +153,57 @@ struct ComfyUIClient {
         body.append(data)
         body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
         request.httpBody = body
-
         let (responseData, response) = try await URLSession.shared.data(for: request)
         try validate(response, data: responseData)
-        let json = try JSONSerialization.jsonObject(with: responseData) as? [String: Any]
-        guard let name = json?["name"] as? String else { throw FreeMotionError.invalidResponse }
+        guard let json = try JSONSerialization.jsonObject(with: responseData) as? [String: Any],
+              let name = json["name"] as? String else { throw FreeMotionError.invalidResponse }
         return name
     }
 
-    private func enqueue(imageName: String, text: String) async throws -> String {
-        let graph = makeWorkflow(imageName: imageName, prompt: text)
-        let body: [String: Any] = ["prompt": graph, "client_id": UUID().uuidString]
+    private func enqueue(imageName: String, text: String, settings: MotionSettings, clientID: String) async throws -> String {
+        let graph = makeWorkflow(imageName: imageName, prompt: text, settings: settings)
+        let body: [String: Any] = ["prompt": graph, "client_id": clientID]
         var request = makeRequest(endpoint("prompt"), method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
         let (data, response) = try await URLSession.shared.data(for: request)
         try validate(response, data: data)
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let id = json?["prompt_id"] as? String else {
-            let message = String(data: data, encoding: .utf8) ?? "Bilinmeyen yanıt"
-            throw FreeMotionError.generationFailed(message)
+            throw FreeMotionError.generationFailed(String(data: data, encoding: .utf8) ?? "Bilinmeyen yanıt")
         }
         return id
     }
 
-    private func waitForVideo(promptID: String, progress: @escaping (String) -> Void) async throws -> [String: String] {
+    private func waitForVideo(promptID: String, progress: @escaping (GenerationProgress) -> Void) async throws -> [String: String] {
         let deadline = Date().addingTimeInterval(60 * 60)
         while Date() < deadline {
             try Task.checkCancellation()
             try await Task.sleep(nanoseconds: 2_000_000_000)
-
             let (data, response) = try await URLSession.shared.data(for: makeRequest(endpoint("history/\(promptID)")))
             try validate(response, data: data)
             guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let job = root[promptID] as? [String: Any] else { continue }
-
             if let status = job["status"] as? [String: Any] {
                 let state = status["status_str"] as? String ?? ""
                 if state == "error" {
-                    let messages = status["messages"].map { String(describing: $0) } ?? "ComfyUI hata bildirdi."
-                    throw FreeMotionError.generationFailed(messages)
+                    throw FreeMotionError.generationFailed(status["messages"].map { String(describing: $0) } ?? "ComfyUI hata bildirdi.")
                 }
-                if state == "success" || (status["completed"] as? Bool == true) {
+                if state == "success" || status["completed"] as? Bool == true {
                     if let info = findVideo(in: job["outputs"]) { return info }
                     throw FreeMotionError.videoNotFound
                 }
             }
-
-            if let outputs = job["outputs"], let info = findVideo(in: outputs) {
-                return info
-            }
-            progress("Video üretiliyor… Kuyruk ve çıktı kontrol ediliyor.")
+            if let info = findVideo(in: job["outputs"]) { return info }
+            progress(.init(message: "Sunucu işi yürütüyor…", fraction: nil))
         }
         throw FreeMotionError.generationFailed("Sunucudan 60 dakika içinde tamamlanma yanıtı gelmedi.")
     }
 
     private func findVideo(in value: Any?) -> [String: String]? {
         guard let dictionary = value as? [String: Any] else { return nil }
-        for (_, nodeValue) in dictionary {
+        for nodeValue in dictionary.values {
             guard let node = nodeValue as? [String: Any] else { continue }
-
-            // ComfyUI sürümleri video dosyalarını "videos", "gifs"
-            // veya metadata.kind == "video" olan "images" alanında döndürebilir.
             for key in ["videos", "gifs", "images"] {
                 guard let files = node[key] as? [[String: Any]] else { continue }
                 for file in files {
@@ -156,15 +211,10 @@ struct ComfyUIClient {
                     let lower = filename.lowercased()
                     let isVideo = key == "videos" || key == "gifs"
                         || (file["metadata"] as? [String: Any])?["kind"] as? String == "video"
-                        || lower.hasSuffix(".mp4")
-                        || lower.hasSuffix(".webm")
-                        || lower.hasSuffix(".mov")
+                        || lower.hasSuffix(".mp4") || lower.hasSuffix(".webm") || lower.hasSuffix(".mov")
                     if isVideo {
-                        return [
-                            "filename": filename,
-                            "subfolder": file["subfolder"] as? String ?? "",
-                            "type": file["type"] as? String ?? "output"
-                        ]
+                        return ["filename": filename, "subfolder": file["subfolder"] as? String ?? "",
+                                "type": file["type"] as? String ?? "output"]
                     }
                 }
             }
@@ -179,12 +229,13 @@ struct ComfyUIClient {
             URLQueryItem(name: "subfolder", value: info["subfolder"] ?? ""),
             URLQueryItem(name: "type", value: info["type"] ?? "output")
         ]
-        var request = makeRequest(components.url!)
-        request.timeoutInterval = 600
+        let request = makeRequest(components.url!, timeout: 600)
         let (data, response) = try await URLSession.shared.data(for: request)
         try validate(response, data: data)
-        let destination = FileManager.default.temporaryDirectory
-            .appendingPathComponent("FreeMotion-\(UUID().uuidString).mp4")
+        guard data.count > 1024, data.prefix(12).contains(where: { $0 == 0x66 }) else {
+            throw FreeMotionError.invalidResponse
+        }
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("FreeMotion-\(UUID().uuidString).mp4")
         try data.write(to: destination, options: .atomic)
         return destination
     }
@@ -192,29 +243,27 @@ struct ComfyUIClient {
     private func validate(_ response: URLResponse, data: Data) throws {
         guard let http = response as? HTTPURLResponse else { throw FreeMotionError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
-            let message = String(data: data.prefix(1200), encoding: .utf8) ?? "Sunucu hatası"
-            throw FreeMotionError.http(http.statusCode, message)
+            throw FreeMotionError.http(http.statusCode, String(data: data.prefix(1200), encoding: .utf8) ?? "Sunucu hatası")
         }
     }
 
-    private func makeWorkflow(imageName: String, prompt: String) -> [String: Any] {
-        let positive = prompt.isEmpty
-            ? "A natural, realistic image-to-video animation. Preserve the subject's identity and appearance. Subtle lifelike motion, stable anatomy, smooth camera movement."
+    private func makeWorkflow(imageName: String, prompt: String, settings: MotionSettings) -> [String: Any] {
+        let positive = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "A natural, realistic image-to-video animation. Preserve the subject's identity, face, clothing and scene. Subtle lifelike motion, stable anatomy, consistent details, smooth camera movement."
             : prompt
-        let negative = "low quality, blurry, distorted, deformed, flicker, unstable identity, extra limbs, malformed hands, text, watermark"
-
+        let seed = settings.seed < 0 ? Int.random(in: 0...Int.max) : settings.seed
         return [
             "1": ["class_type": "UNETLoader", "inputs": ["unet_name": "wan2.2_ti2v_5B_fp16.safetensors", "weight_dtype": "default"]],
             "2": ["class_type": "ModelSamplingSD3", "inputs": ["model": ["1", 0], "shift": 5.0]],
             "3": ["class_type": "CLIPLoader", "inputs": ["clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "type": "wan", "device": "cpu"]],
             "4": ["class_type": "CLIPTextEncode", "inputs": ["text": positive, "clip": ["3", 0]]],
-            "5": ["class_type": "CLIPTextEncode", "inputs": ["text": negative, "clip": ["3", 0]]],
+            "5": ["class_type": "CLIPTextEncode", "inputs": ["text": settings.negativePrompt, "clip": ["3", 0]]],
             "6": ["class_type": "VAELoader", "inputs": ["vae_name": "wan2.2_vae.safetensors"]],
             "7": ["class_type": "LoadImage", "inputs": ["image": imageName]],
-            "8": ["class_type": "Wan22ImageToVideoLatent", "inputs": ["vae": ["6", 0], "width": 544, "height": 304, "length": 17, "batch_size": 1, "start_image": ["7", 0]]],
-            "9": ["class_type": "KSampler", "inputs": ["model": ["2", 0], "seed": Int.random(in: 0...Int.max), "steps": 20, "cfg": 5.0, "sampler_name": "euler", "scheduler": "simple", "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["8", 0], "denoise": 1.0]],
+            "8": ["class_type": "Wan22ImageToVideoLatent", "inputs": ["vae": ["6", 0], "width": settings.width, "height": settings.height, "length": settings.frames, "batch_size": 1, "start_image": ["7", 0]]],
+            "9": ["class_type": "KSampler", "inputs": ["model": ["2", 0], "seed": seed, "steps": settings.steps, "cfg": settings.cfg, "sampler_name": "euler", "scheduler": "simple", "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["8", 0], "denoise": 1.0]],
             "10": ["class_type": "VAEDecode", "inputs": ["samples": ["9", 0], "vae": ["6", 0]]],
-            "11": ["class_type": "CreateVideo", "inputs": ["images": ["10", 0], "fps": 6.0, "codec": "h264"]],
+            "11": ["class_type": "CreateVideo", "inputs": ["images": ["10", 0], "fps": settings.fps, "codec": "h264"]],
             "12": ["class_type": "SaveVideo", "inputs": ["video": ["11", 0], "filename_prefix": "FreeMotion/Wan22", "format": "mp4", "codec": "h264"]]
         ]
     }
