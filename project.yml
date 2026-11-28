@@ -10,14 +10,12 @@ targets:
     sources:
       - path: ContentView.swift
       - path: FreeMotionApp.swift
-      - path: LaunchScreen.storyboard
       - path: ComfyUIClient.swift
       - path: Assets.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.freemotion.app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_UILaunchStoryboardName: LaunchScreen
         PRODUCT_NAME: FreeMotion
         SWIFT_VERSION: "5.9"
         IPHONEOS_DEPLOYMENT_TARGET: "16.0"
@@ -28,4 +26,4 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_STYLE: Automatic
 
-# CI trigger: verify the iOS app build on GitHub Actions.
+# Splash screen is implemented in SwiftUI in ContentView to avoid Interface Builder storyboard compilation issues.
