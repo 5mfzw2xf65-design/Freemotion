@@ -26,6 +26,7 @@ struct ContentView: View {
     @State private var showAdvanced = false
     @State private var selectedPreset = "Dengeli"
     @State private var seedText = ""
+    @State private var showSplash = true
 
     private let accent = Color(red: 0.43, green: 0.88, blue: 0.72)
     private let panel = Color(red: 0.075, green: 0.09, blue: 0.115)
@@ -53,6 +54,8 @@ struct ContentView: View {
                     .ignoresSafeArea()
             )
             .toolbar(.hidden, for: .navigationBar)
+            .overlay { if showSplash { splashScreen.transition(.opacity).zIndex(10) } }
+            .onAppear { Task { try? await Task.sleep(nanoseconds: 1_500_000_000); withAnimation(.easeOut(duration: 0.35)) { showSplash = false } } }
             .alert("FreeMotion", isPresented: $showError) {
                 Button("Tamam", role: .cancel) {}
             } message: { Text(errorMessage) }
@@ -60,12 +63,24 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
     }
 
+    private var splashScreen: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.015, green: 0.035, blue: 0.05), Color(red: 0.005, green: 0.012, blue: 0.02)], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+            VStack(spacing: 16) {
+                Image("FreeMotionLogo").resizable().scaledToFit().frame(width: 154, height: 154).shadow(color: accent.opacity(0.4), radius: 24)
+                Text("FreeMotion").font(.system(size: 32, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                Text("TURN YOUR PHOTOS INTO MOTION").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(2.4).foregroundStyle(accent)
+                ProgressView().tint(accent).padding(.top, 18)
+                Text("Hazırlanıyor…").font(.caption).foregroundStyle(.white.opacity(0.48))
+            }
+        }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                HStack(spacing: 8) {
-                    Image(systemName: "waveform.path")
-                        .font(.system(size: 15, weight: .bold))
+                HStack(spacing: 9) {
+                    Image("FreeMotionLogo").resizable().scaledToFit().frame(width: 36, height: 36)
                     Text("FREEMOTION")
                         .font(.system(size: 12, weight: .heavy, design: .rounded))
                         .tracking(2.8)
