@@ -75,3 +75,5 @@ jobs:
           path: FreeMotion-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+
+# Retry hosted macOS runner allocation.
