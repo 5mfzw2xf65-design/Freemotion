@@ -66,11 +66,11 @@ In the app, paste the HTTPS base URL (without `/system_stats` or another endpoin
 GitHub Actions creates an unsigned IPA. It does not create an Apple signing certificate or provisioning profile.
 
 
-## Kaggle backend notebook (v2)
+## Kaggle backend notebook
 
-The refreshed Kaggle notebook is available at [`notebooks/FreeMotion_Kaggle_Wan22_v2.ipynb`](notebooks/FreeMotion_Kaggle_Wan22_v2.ipynb). It checks GPU/VRAM, installs current upstream ComfyUI, locates Wan 2.2 TI2V-5B model files attached as a Kaggle Dataset, registers them without duplicating multi-GB weights, starts ComfyUI in low-VRAM mode, and optionally creates a temporary HTTPS Quick Tunnel.
+Use the single-cell setup at [`notebooks/FreeMotion_OneClick_Kaggle.ipynb`](notebooks/FreeMotion_OneClick_Kaggle.ipynb). It prepares an isolated ComfyUI folder, installs compatible dependencies while pinning the existing PyTorch/CUDA stack, locates or downloads the three Wan 2.2 TI2V-5B files, starts ComfyUI in low-VRAM mode, and creates a temporary HTTPS Quick Tunnel. The notebook is designed to be run as one code cell; it checks free disk before downloading weights and prints startup logs automatically on failure.
 
-Attach a Kaggle Dataset containing the three model files listed in the notebook before running it. Kaggle sessions and Quick Tunnel URLs are temporary; this is a personal testing backend, not a persistent production host. The existing iOS app remains configured for the Wan 2.2 TI2V-5B workflow.
+This uses the model profile already built into the iOS app. Kaggle Internet and GPU must be enabled. Kaggle sessions and Quick Tunnel URLs are temporary; this is a personal testing backend, not a persistent production host. The older multi-cell notebook is retained for reference. The existing iOS app remains configured for the Wan 2.2 TI2V-5B workflow.
 
 
 ## Experimental dual-T4 Raylight notebook
