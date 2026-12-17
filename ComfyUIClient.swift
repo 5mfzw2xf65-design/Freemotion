@@ -162,7 +162,10 @@ struct ComfyUIClient {
     }
 
     private func enqueue(imageName: String, text: String, settings: MotionSettings, clientID: String) async throws -> String {
-        let graph = makeWorkflow(imageName: imageName, prompt: text, settings: settings)
+        // Prefer the distributed Raylight graph when the connected ComfyUI exposes its nodes.
+        // Keep the stock Wan 2.2 graph as a backwards-compatible fallback.
+        let raylightAvailable = await supportsRaylight()
+        let graph = makeWorkflow(imageName: imageName, prompt: text, settings: settings, useRaylight: raylightAvailable)
         let body: [String: Any] = ["prompt": graph, "client_id": clientID]
         var request = makeRequest(endpoint("prompt"), method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -248,24 +251,65 @@ struct ComfyUIClient {
         }
     }
 
-    private func makeWorkflow(imageName: String, prompt: String, settings: MotionSettings) -> [String: Any] {
+    private func supportsRaylight() async -> Bool {
+        do {
+            let (data, response) = try await URLSession.shared.data(for: makeRequest(endpoint("object_info"), timeout: 20))
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+            return object["RayInitializer"] != nil && object["RayUNETLoader"] != nil
+                && object["XFuserKSamplerAdvanced"] != nil && object["RayModelSamplingSD3"] != nil
+        } catch {
+            return false
+        }
+    }
+
+    private func makeWorkflow(imageName: String, prompt: String, settings: MotionSettings,
+                              useRaylight: Bool = false) -> [String: Any] {
         let positive = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "A natural, realistic image-to-video animation. Preserve the subject's identity, face, clothing and scene. Subtle lifelike motion, stable anatomy, consistent details, smooth camera movement."
             : prompt
         let seed = settings.seed < 0 ? Int.random(in: 0...Int.max) : settings.seed
-        return [
-            "1": ["class_type": "UNETLoader", "inputs": ["unet_name": "wan2.2_ti2v_5B_fp16.safetensors", "weight_dtype": "default"]],
-            "2": ["class_type": "ModelSamplingSD3", "inputs": ["model": ["1", 0], "shift": 5.0]],
+
+        let shared: [String: Any] = [
             "3": ["class_type": "CLIPLoader", "inputs": ["clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "type": "wan", "device": "cpu"]],
             "4": ["class_type": "CLIPTextEncode", "inputs": ["text": positive, "clip": ["3", 0]]],
             "5": ["class_type": "CLIPTextEncode", "inputs": ["text": settings.negativePrompt, "clip": ["3", 0]]],
             "6": ["class_type": "VAELoader", "inputs": ["vae_name": "wan2.2_vae.safetensors"]],
             "7": ["class_type": "LoadImage", "inputs": ["image": imageName]],
             "8": ["class_type": "Wan22ImageToVideoLatent", "inputs": ["vae": ["6", 0], "width": settings.width, "height": settings.height, "length": settings.frames, "batch_size": 1, "start_image": ["7", 0]]],
-            "9": ["class_type": "KSampler", "inputs": ["model": ["2", 0], "seed": seed, "steps": settings.steps, "cfg": settings.cfg, "sampler_name": "euler", "scheduler": "simple", "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["8", 0], "denoise": 1.0]],
             "10": ["class_type": "VAEDecode", "inputs": ["samples": ["9", 0], "vae": ["6", 0]]],
             "11": ["class_type": "CreateVideo", "inputs": ["images": ["10", 0], "fps": settings.fps, "codec": "h264"]],
             "12": ["class_type": "SaveVideo", "inputs": ["video": ["11", 0], "filename_prefix": "FreeMotion/Wan22", "format": "mp4", "codec": "h264"]]
         ]
+
+        if useRaylight {
+            var graph = shared
+            graph["1"] = ["class_type": "RayInitializer", "inputs": [
+                "ray_cluster_address": "local", "ray_cluster_namespace": "freemotion",
+                "GPU": 2, "ulysses_degree": 1, "ring_degree": 1, "cfg_degree": 1, "dp_degree": 1,
+                "sync_ulysses": false, "clear_vram_after_sampling": true,
+                "FSDP": true, "FSDP_CPU_OFFLOAD": false, "XFuser_attention": "TORCH_FLASH",
+                "skip_comm_test": false, "use_mmap": true
+            ]]
+            graph["2"] = ["class_type": "RayUNETLoader", "inputs": [
+                "unet_name": "wan2.2_ti2v_5B_fp16.safetensors",
+                "weight_dtype": "default", "ray_actors_init": ["1", 0]
+            ]]
+            graph["13"] = ["class_type": "RayModelSamplingSD3", "inputs": ["ray_actors": ["2", 0], "shift": 5.0]]
+            graph["9"] = ["class_type": "XFuserKSamplerAdvanced", "inputs": [
+                "add_noise": "enable", "noise_seed": seed, "steps": settings.steps, "cfg": settings.cfg,
+                "sampler_name": "euler", "scheduler": "simple", "ray_actors": ["13", 0],
+                "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["8", 0],
+                "start_at_step": 0, "end_at_step": 10000,
+                "return_with_leftover_noise": "disable", "denoise": 1.0
+            ]]
+            return graph
+        }
+
+        var graph = shared
+        graph["1"] = ["class_type": "UNETLoader", "inputs": ["unet_name": "wan2.2_ti2v_5B_fp16.safetensors", "weight_dtype": "default"]]
+        graph["2"] = ["class_type": "ModelSamplingSD3", "inputs": ["model": ["1", 0], "shift": 5.0]]
+        graph["9"] = ["class_type": "KSampler", "inputs": ["model": ["2", 0], "seed": seed, "steps": settings.steps, "cfg": settings.cfg, "sampler_name": "euler", "scheduler": "simple", "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["8", 0], "denoise": 1.0]]
+        return graph
     }
 }
