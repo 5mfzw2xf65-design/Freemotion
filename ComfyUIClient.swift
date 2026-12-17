@@ -288,7 +288,7 @@ struct ComfyUIClient {
                 "ray_cluster_address": "local", "ray_cluster_namespace": "freemotion",
                 "GPU": 2, "ulysses_degree": 1, "ring_degree": 1, "cfg_degree": 1, "dp_degree": 1,
                 "sync_ulysses": false, "clear_vram_after_sampling": true,
-                "FSDP": true, "FSDP_CPU_OFFLOAD": false, "XFuser_attention": "TORCH_FLASH",
+                "FSDP": true, "FSDP_CPU_OFFLOAD": false, "XFuser_attention": "TORCH_MATH",
                 "skip_comm_test": false, "use_mmap": true
             ]]
             graph["2"] = ["class_type": "RayUNETLoader", "inputs": [
