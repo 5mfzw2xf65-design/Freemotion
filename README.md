@@ -64,3 +64,10 @@ In the app, paste the HTTPS base URL (without `/system_stats` or another endpoin
 4. Sign the IPA with AltStore, Sideloadly or another signing workflow before installing it.
 
 GitHub Actions creates an unsigned IPA. It does not create an Apple signing certificate or provisioning profile.
+
+
+## Kaggle backend notebook (v2)
+
+The refreshed Kaggle notebook is available at [`notebooks/FreeMotion_Kaggle_Wan22_v2.ipynb`](notebooks/FreeMotion_Kaggle_Wan22_v2.ipynb). It checks GPU/VRAM, installs current upstream ComfyUI, locates Wan 2.2 TI2V-5B model files attached as a Kaggle Dataset, registers them without duplicating multi-GB weights, starts ComfyUI in low-VRAM mode, and optionally creates a temporary HTTPS Quick Tunnel.
+
+Attach a Kaggle Dataset containing the three model files listed in the notebook before running it. Kaggle sessions and Quick Tunnel URLs are temporary; this is a personal testing backend, not a persistent production host. The existing iOS app remains configured for the Wan 2.2 TI2V-5B workflow.
