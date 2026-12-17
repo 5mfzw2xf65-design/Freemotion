@@ -26,7 +26,7 @@ struct MotionSettings {
     var steps: Int = 20
     var cfg: Double = 5
     var seed: Int = -1
-    var negativePrompt: String = "low quality, blurry, distorted, deformed, flicker, unstable identity, extra limbs, malformed hands, text, watermark"
+    var negativePrompt: String = "different person, different scene, scene replacement, identity change, altered face, altered clothing, changed background, low quality, blurry, distorted, deformed, flicker, extra limbs, malformed hands, text, watermark"
 }
 
 struct GenerationProgress {
@@ -76,6 +76,10 @@ struct ComfyUIClient {
         let normalized = normalize(image)
         guard let imageData = normalized.jpegData(compressionQuality: 0.96) else { throw FreeMotionError.invalidResponse }
         let filename = "freemotion_\(UUID().uuidString).jpg"
+        // Match the latent canvas to the source photo's aspect ratio. The stock Wan
+        // I2V latent node resizes the start image to this canvas; a fixed 16:9 canvas
+        // can crop portrait photos and make the generated scene drift.
+        let imageSettings = settingsPreservingAspect(of: normalized, settings: settings)
         let uploadedName = try await uploadImage(imageData, filename: filename)
 
         let clientID = UUID().uuidString
@@ -113,7 +117,7 @@ struct ComfyUIClient {
         }
 
         progress(.init(message: "Wan 2.2 iş akışı kuyruğa gönderiliyor…", fraction: 0.03))
-        let promptID = try await enqueue(imageName: uploadedName, text: prompt, settings: settings, clientID: clientID)
+        let promptID = try await enqueue(imageName: uploadedName, text: prompt, settings: imageSettings, clientID: clientID)
         progress(.init(message: "Video üretiliyor…", fraction: 0.05))
         let videoInfo = try await waitForVideo(promptID: promptID, progress: progress)
         progress(.init(message: "Video indiriliyor…", fraction: 0.99))
@@ -128,6 +132,23 @@ struct ComfyUIClient {
         return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
             image.draw(in: CGRect(origin: .zero, size: image.size))
         }
+    }
+
+    private func settingsPreservingAspect(of image: UIImage, settings: MotionSettings) -> MotionSettings {
+        let sourceSize = image.size
+        guard sourceSize.width > 0, sourceSize.height > 0 else { return settings }
+        let aspect = sourceSize.width / sourceSize.height
+        let pixelBudget = Double(settings.width * settings.height)
+        let rawWidth = sqrt(pixelBudget * aspect)
+        let rawHeight = sqrt(pixelBudget / aspect)
+        func aligned(_ value: Double) -> Int {
+            let rounded = Int((value / 16.0).rounded()) * 16
+            return min(1024, max(256, rounded))
+        }
+        var adjusted = settings
+        adjusted.width = aligned(rawWidth)
+        adjusted.height = aligned(rawHeight)
+        return adjusted
     }
 
     private func makeWebSocket(clientID: String) -> URLSessionWebSocketTask? {
@@ -265,9 +286,10 @@ struct ComfyUIClient {
 
     private func makeWorkflow(imageName: String, prompt: String, settings: MotionSettings,
                               useRaylight: Bool = false) -> [String: Any] {
-        let positive = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "A natural, realistic image-to-video animation. Preserve the subject's identity, face, clothing and scene. Subtle lifelike motion, stable anatomy, consistent details, smooth camera movement."
-            : prompt
+        let userMotion = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Subtle natural movement and a gentle camera motion."
+            : prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let positive = "Animate the uploaded photograph itself. Use it as the exact first-frame composition and visual reference. Preserve the same subject identity, face, body proportions, clothing, pose, objects, lighting and background. Do not replace, redesign, or reinterpret the scene. Only apply this requested motion: \(userMotion)"
         let seed = settings.seed < 0 ? Int.random(in: 0...Int.max) : settings.seed
 
         let shared: [String: Any] = [
@@ -295,10 +317,10 @@ struct ComfyUIClient {
                 "unet_name": "wan2.2_ti2v_5B_fp16.safetensors",
                 "weight_dtype": "default", "ray_actors_init": ["1", 0]
             ]]
-            graph["13"] = ["class_type": "RayModelSamplingSD3", "inputs": ["ray_actors": ["2", 0], "shift": 5.0]]
+            graph["13"] = ["class_type": "RayModelSamplingSD3", "inputs": ["ray_actors": ["2", 0], "shift": 8.0]]
             graph["9"] = ["class_type": "XFuserKSamplerAdvanced", "inputs": [
                 "add_noise": "enable", "noise_seed": seed, "steps": settings.steps, "cfg": settings.cfg,
-                "sampler_name": "euler", "scheduler": "simple", "ray_actors": ["13", 0],
+                "sampler_name": "uni_pc", "scheduler": "simple", "ray_actors": ["13", 0],
                 "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["8", 0],
                 "start_at_step": 0, "end_at_step": 10000,
                 "return_with_leftover_noise": "disable", "denoise": 1.0
@@ -308,8 +330,8 @@ struct ComfyUIClient {
 
         var graph = shared
         graph["1"] = ["class_type": "UNETLoader", "inputs": ["unet_name": "wan2.2_ti2v_5B_fp16.safetensors", "weight_dtype": "default"]]
-        graph["2"] = ["class_type": "ModelSamplingSD3", "inputs": ["model": ["1", 0], "shift": 5.0]]
-        graph["9"] = ["class_type": "KSampler", "inputs": ["model": ["2", 0], "seed": seed, "steps": settings.steps, "cfg": settings.cfg, "sampler_name": "euler", "scheduler": "simple", "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["8", 0], "denoise": 1.0]]
+        graph["2"] = ["class_type": "ModelSamplingSD3", "inputs": ["model": ["1", 0], "shift": 8.0]]
+        graph["9"] = ["class_type": "KSampler", "inputs": ["model": ["2", 0], "seed": seed, "steps": settings.steps, "cfg": settings.cfg, "sampler_name": "uni_pc", "scheduler": "simple", "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["8", 0], "denoise": 1.0]]
         return graph
     }
 }
